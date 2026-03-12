@@ -71,35 +71,45 @@ configuration_by_env = {
   }
 }
 
-custom_domain       = ENV["CUSTOM_DOMAIN"]
-custom_short_domain = ENV["CUSTOM_SHORT_DOMAIN"]
-environment         = ENV["RAILS_ENV"]&.to_sym || :development
-config              = configuration_by_env[environment]
+custom_domain         = ENV["CUSTOM_DOMAIN"]
+custom_short_domain   = ENV["CUSTOM_SHORT_DOMAIN"]
+custom_asset_domain   = ENV["CUSTOM_ASSET_DOMAIN"]
+custom_api_domain     = ENV["CUSTOM_API_DOMAIN"]
+custom_anycable_host  = ENV["CUSTOM_ANYCABLE_HOST"]
+preview_deployment    = ENV["PREVIEW_DEPLOYMENT"] == "true"
+environment           = ENV["RAILS_ENV"]&.to_sym || :development
+config                = configuration_by_env[environment]
+
+preview_default_host = preview_deployment && custom_domain ? custom_domain : nil
 
 PROTOCOL            = config[:protocol]
 DOMAIN              = custom_domain || config[:domain]
-ASSET_DOMAIN        = config[:asset_domain]
+ASSET_DOMAIN        = custom_asset_domain || preview_default_host || config[:asset_domain]
 ROOT_DOMAIN         = custom_domain || config[:root_domain]
 SHORT_DOMAIN        = custom_short_domain || config[:short_domain]
-API_DOMAIN          = config[:api_domain]
+API_DOMAIN          = custom_api_domain || preview_default_host || config[:api_domain]
 THIRD_PARTY_ANALYTICS_DOMAIN = config[:third_party_analytics_domain]
-VALID_REQUEST_HOSTS = config[:valid_request_hosts]
-VALID_API_REQUEST_HOSTS = config[:valid_api_request_hosts]
-VALID_CORS_ORIGINS = config[:valid_cors_origins]
+VALID_REQUEST_HOSTS = config[:valid_request_hosts].dup
+VALID_API_REQUEST_HOSTS = config[:valid_api_request_hosts].dup
+VALID_CORS_ORIGINS = config[:valid_cors_origins].dup
 INTERNAL_GUMROAD_DOMAIN = config[:internal_gumroad_domain]
 DEFAULT_EMAIL_DOMAIN    = config[:default_email_domain]
-ANYCABLE_HOST           = config[:anycable_host]
+ANYCABLE_HOST           = custom_anycable_host || preview_default_host || config[:anycable_host]
 
 if custom_domain
   VALID_REQUEST_HOSTS << custom_domain
-  VALID_API_REQUEST_HOSTS << "api.#{custom_domain}"
-  VALID_API_REQUEST_HOSTS << custom_domain if ENV["BRANCH_DEPLOYMENT"].present? # Allow CORS to branch-apps's root domain
+  VALID_API_REQUEST_HOSTS << "api.#{custom_domain}" unless preview_deployment
+  VALID_API_REQUEST_HOSTS << API_DOMAIN
+  VALID_API_REQUEST_HOSTS << custom_domain if ENV["BRANCH_DEPLOYMENT"].present?
   DISCOVER_DOMAIN = custom_domain
   VALID_DISCOVER_REQUEST_HOST = custom_domain
 else
   DISCOVER_DOMAIN = config[:discover_domain]
   VALID_DISCOVER_REQUEST_HOST = config[:valid_discover_host]
 end
+
+VALID_REQUEST_HOSTS.uniq!
+VALID_API_REQUEST_HOSTS.uniq!
 
 if environment == :development && !ENV["LOCAL_PROXY_DOMAIN"].nil?
   VALID_REQUEST_HOSTS << ENV["LOCAL_PROXY_DOMAIN"].sub(/https?:\/\//, "")
