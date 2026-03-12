@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+COMPOSE_BIN="${COMPOSE_BIN:-$HOME/.docker/cli-plugins/docker-compose}"
+COMPOSE_FILE="docker/docker-compose-preview.yml"
+
+if [[ ! -x "$COMPOSE_BIN" ]]; then
+  echo "docker compose plugin not found at $COMPOSE_BIN" >&2
+  exit 1
+fi
+
+if [[ ! -f ".env.preview" ]]; then
+  echo ".env.preview is required" >&2
+  exit 1
+fi
+
+set -a
+source .env.preview
+set +a
+
+case "${1:-}" in
+  up)
+    sudo "$COMPOSE_BIN" -f "$COMPOSE_FILE" up -d
+    ;;
+  down)
+    sudo "$COMPOSE_BIN" -f "$COMPOSE_FILE" down
+    ;;
+  ps)
+    sudo "$COMPOSE_BIN" -f "$COMPOSE_FILE" ps
+    ;;
+  logs)
+    shift
+    sudo "$COMPOSE_BIN" -f "$COMPOSE_FILE" logs "${@:-}"
+    ;;
+  *)
+    echo "usage: bin/preview-infra {up|down|ps|logs}" >&2
+    exit 1
+    ;;
+esac

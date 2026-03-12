@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [[ ! -f ".env.preview" ]]; then
+  echo ".env.preview is required" >&2
+  exit 1
+fi
+
+git fetch --all --prune
+
+if [[ $# -gt 0 ]]; then
+  git checkout "$1"
+fi
+
+git pull --ff-only
+
+set -a
+source .env.preview
+set +a
+
+bundle install
+corepack enable
+npm install
+bin/preview-prepare

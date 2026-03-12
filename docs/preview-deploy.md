@@ -174,6 +174,191 @@ sudo systemctl reload nginx
 
 Restart the Rails and Sidekiq processes after the deploy if you are not running them under `systemd`, `tmux`, or `screen`.
 
+The repo also includes helper scripts for the preview host:
+
+```bash
+bin/preview-infra up
+bin/preview-infra ps
+bin/preview-infra down
+bin/preview-prepare
+bin/preview-start
+bin/preview-stop
+bin/preview-update your-branch
+```
+
+`bin/preview-update` is the branch-backed flow. It assumes the EC2 checkout can `git fetch`, `git checkout`, and `git pull` the branch you want to preview.
+
+## If you do not have a fork yet
+
+You can still use the preview server today. The difference is that you update the EC2 checkout by copying changed files from your Mac instead of checking out your branch on the server.
+
+Typical loop:
+
+1. Make and test the change locally.
+2. Copy the changed files to the server with `scp`.
+3. SSH into the box and rerun the app prep commands.
+
+Example:
+
+```bash
+scp -i ~/.ssh/gumroad-preview.pem app/javascript/components/Search.tsx ubuntu@YOUR_IP:~/gumroad/app/javascript/components/Search.tsx
+scp -i ~/.ssh/gumroad-preview.pem app/views/layouts/application.html.erb ubuntu@YOUR_IP:~/gumroad/app/views/layouts/application.html.erb
+```
+
+Then on EC2:
+
+```bash
+cd ~/gumroad
+bin/preview-prepare
+sudo systemctl restart gumroad-rails
+sudo systemctl restart gumroad-sidekiq
+```
+
+This is clunkier than a fork, but it works. Once you create a fork, `bin/preview-update your-branch` becomes the cleaner day-to-day flow.
+
+## Keep Rails and Sidekiq alive with systemd
+
+Create the Rails service:
+
+```bash
+sudo tee /etc/systemd/system/gumroad-rails.service >/dev/null <<'EOF'
+[Unit]
+Description=Gumroad Rails server
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/gumroad
+EnvironmentFile=/home/ubuntu/gumroad/.env.preview
+ExecStart=/bin/bash -lc 'source ~/.bashrc && bin/rails server -b 127.0.0.1 -p 3000'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+```
+
+Create the Sidekiq service:
+
+```bash
+sudo tee /etc/systemd/system/gumroad-sidekiq.service >/dev/null <<'EOF'
+[Unit]
+Description=Gumroad Sidekiq
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/gumroad
+EnvironmentFile=/home/ubuntu/gumroad/.env.preview
+ExecStart=/bin/bash -lc 'source ~/.bashrc && RAILS_MAX_THREADS=5 USE_DB_WORKER_REPLICAS=true bundle exec sidekiq -q critical -q default -q low -q mongo'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+```
+
+Load and enable them:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable gumroad-rails
+sudo systemctl enable gumroad-sidekiq
+sudo systemctl start gumroad-rails
+sudo systemctl start gumroad-sidekiq
+```
+
+Check status and logs:
+
+```bash
+sudo systemctl status gumroad-rails
+sudo systemctl status gumroad-sidekiq
+journalctl -u gumroad-rails -f
+journalctl -u gumroad-sidekiq -f
+```
+
+If you also want the Docker-backed services to come back under `systemd`, add one more unit:
+
+```bash
+sudo tee /etc/systemd/system/gumroad-preview-infra.service >/dev/null <<'EOF'
+[Unit]
+Description=Gumroad preview infrastructure
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/home/ubuntu/gumroad
+ExecStart=/home/ubuntu/.docker/cli-plugins/docker-compose -f docker/docker-compose-preview.yml up -d
+ExecStop=/home/ubuntu/.docker/cli-plugins/docker-compose -f docker/docker-compose-preview.yml down
+
+[Install]
+WantedBy=multi-user.target
+EOF
+```
+
+Then load and enable it:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable gumroad-preview-infra
+sudo systemctl start gumroad-preview-infra
+```
+
+With all three services in place, the preview stack is much less tab-dependent and survives reboots cleanly.
+
+## Shut it down cheaply
+
+Stopping the EC2 instance stops compute charges. You still pay for the EBS volume and Elastic IP, but that is much cheaper than leaving the instance running.
+
+Before stopping the instance:
+
+```bash
+cd ~/gumroad
+bin/preview-infra down
+sudo systemctl stop gumroad-rails
+sudo systemctl stop gumroad-sidekiq
+sudo systemctl stop nginx
+```
+
+Or use the helper:
+
+```bash
+cd ~/gumroad
+bin/preview-stop
+```
+
+Then in AWS:
+
+1. Go to `EC2 > Instances`
+2. Select the preview instance
+3. Click `Instance state`
+4. Click `Stop instance`
+
+Do not terminate the instance unless you want to destroy the environment.
+
+## Bring it back later
+
+1. Start the EC2 instance in AWS.
+2. SSH in.
+3. Start infrastructure and services:
+
+```bash
+cd ~/gumroad
+bin/preview-start
+```
+
+4. Verify it:
+
+```bash
+curl -I https://preview.example.com
+```
+
 ## What to send in a PR
 
 Include:

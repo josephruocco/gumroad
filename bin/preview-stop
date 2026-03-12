@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+sudo systemctl stop gumroad-sidekiq || true
+sudo systemctl stop gumroad-rails || true
+sudo systemctl stop nginx || true
+bin/preview-infra down
+
+echo "Preview services stopped. You can now stop the EC2 instance in AWS."

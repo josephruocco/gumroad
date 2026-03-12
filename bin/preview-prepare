@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [[ ! -f ".env.preview" ]]; then
+  echo ".env.preview is required" >&2
+  exit 1
+fi
+
+set -a
+source .env.preview
+set +a
+
+bin/rails js:export
+npm run setup
+bin/rails db:prepare
+bin/rails assets:precompile
